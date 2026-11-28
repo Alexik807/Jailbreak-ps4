@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PS4 14.02 Self-Host Loader</title>
+  <style>
+    :root {
+      --bg: #0c1016;
+      --panel: #141a24;
+      --border: #273244;
+      --text: #e6edf7;
+      --muted: #95a4ba;
+      --accent: #2563eb;
+      --ok: #22c55e;
+      --warn: #eab308;
+      --err: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 24px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      background: var(--bg);
+      color: var(--text);
+    }
+    .box {
+      max-width: 860px;
+      margin: 0 auto;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 20px;
+    }
+    h1 { margin: 0 0 6px; font-size: 1.2rem; }
+    .info { color: var(--muted); font-size: 0.88rem; margin-bottom: 16px; }
+    .grid {
+      display: grid;
+      grid-template-columns: 180px 1fr 120px;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    @media (max-width: 660px) {
+      .grid { grid-template-columns: 1fr; }
+    }
+    select, input, button {
+      padding: 10px 12px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: #090d12;
+      color: var(--text);
+      font-family: inherit;
+      font-size: 0.9rem;
+    }
+    button {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .status {
+      padding: 10px 12px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: #090d12;
+      margin-bottom: 14px;
+      font-size: 0.88rem;
+    }
+    .log {
+      background: #06090d;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 12px;
+      min-height: 220px;
+      max-height: 380px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      font-size: 0.84rem;
+      line-height: 1.45;
+    }
+    .ok { color: var(--ok); }
+    .warn { color: var(--warn); }
+    .err { color: var(--err); }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <h1>PS4 14.02 Self-Host Loader</h1>
+    <div class="info" id="uaLine">Detecting User-Agent...</div>
+
+    <div class="grid">
+      <select id="fwSelect" aria-label="Firmware Version">
+        <option value="14.02" selected>14.02 (Default)</option>
+        <option value="auto">Auto (User-Agent)</option>
+        <option value="14.00">14.00</option>
+        <option value="13.52">13.52</option>
+        <option value="11.00">11.00</option>
+        <option value="9.00">9.00</option>
+        <option value="6.72">6.72</option>
+        <option value="5.05">5.05</option>
+      </select>
+      <input id="payloadInput" type="text" value="./goldhen_1402.bin" aria-label="14.02 Payload URL" />
+      <button id="startBtn" type="button">Run 14.02</button>
+    </div>
+
+    <div class="status" id="statusLine">Status: Ready for 14.02 — attach 14.02 exploit scripts and payload binary</div>
+    <div class="log" id="logArea"></div>
+  </div>
+
+  <script>
+    (function () {
+      const uaLine = document.getElementById("uaLine");
+      const fwSelect = document.getElementById("fwSelect");
+      const payloadInput = document.getElementById("payloadInput");
+      const statusLine = document.getElementById("statusLine");
+      const logArea = document.getElementById("logArea");
+      const startBtn = document.getElementById("startBtn");
+
+      function appendLog(level, msg) {
+        const stamp = new Date().toISOString().split("T")[1].slice(0, 8);
+        const row = document.createElement("div");
+        row.className = level || "";
+        row.textContent = `[${stamp}] [${level.toUpperCase()}] ${msg}`;
+        logArea.appendChild(row);
+        logArea.scrollTop = logArea.scrollHeight;
+      }
+
+      function setStatus(level, msg) {
+        statusLine.className = `status ${level || ""}`;
+        statusLine.textContent = `Status: ${msg}`;
+      }
+
+      function parseFirmware(ua) {
+        const m = ua.match(/PlayStation 4[\/ ](\d+\.\d+)/i);
+        return m ? m[1] : "unknown";
+      }
+
+      function loadScript(src) {
+        return new Promise((resolve, reject) => {
+          const s = document.createElement("script");
+          s.src = src;
+          s.async = false;
+          s.onload = () => resolve(src);
+          s.onerror = () => reject(new Error(`Failed to load script: ${src}`));
+          document.body.appendChild(s);
+        });
+      }
+
+      const detectedFw = parseFirmware(navigator.userAgent);
+      uaLine.textContent = `UA: ${navigator.userAgent} | Detected FW: ${detectedFw} | Default Target: 14.02`;
+      appendLog("info", `Loader initialized. Detected FW: ${detectedFw}, default target: 14.02`);
+
+      // Place your verified 14.02 exploit scripts next to index.html and expose
+      // window.runPs4Jailbreak(fw) and window.sendPayload(arrayBuffer).
+      const FW_MODULES = {
+        "14.02": ["./exploit_1402.js"],
+        "14.00": ["./exploit_1400.js"],
+        "13.52": ["./exploit_1352.js"],
+        "11.00": ["./exploit_1100.js"],
+        "9.00": ["./exploit_900.js"],
+        "6.72": ["./exploit_672.js"],
+        "5.05": ["./exploit_505.js"]
+      };
+
+      async function runFlow(targetFw, payloadUrl) {
+        const scripts = FW_MODULES[targetFw];
+        if (!scripts) {
+          throw new Error(`No module map entry for firmware: ${targetFw}`);
+        }
+        if (!payloadUrl) {
+          throw new Error("Payload URL cannot be empty");
+        }
+
+        appendLog("info", `Loading exploit scripts for FW ${targetFw}...`);
+        for (const scriptPath of scripts) {
+          await loadScript(scriptPath);
+          appendLog("info", `Loaded ${scriptPath}`);
+        }
+
+        if (typeof window.runPs4Jailbreak !== "function" || typeof window.sendPayload !== "function") {
+          throw new Error(`Exploit module for FW ${targetFw} lacks window.runPs4Jailbreak() or window.sendPayload()`);
+        }
+
+        appendLog("info", `Fetching 14.02 payload from ${payloadUrl}...`);
+        const res = await fetch(payloadUrl, { cache: "no-store" });
+        if (!res.ok) {
+          throw new Error(`Payload HTTP ${res.status} for ${payloadUrl}`);
+        }
+        const bytes = await res.arrayBuffer();
+        if (bytes.byteLength === 0) {
+          throw new Error("Payload file is empty (0 bytes)");
+        }
+
+        appendLog("info", `Running exploit chain for FW ${targetFw}...`);
+        await window.runPs4Jailbreak(targetFw);
+
+        appendLog("info", `Dispatching ${bytes.byteLength} payload bytes...`);
+        await window.sendPayload(bytes);
+
+        setStatus("ok", `Completed for FW ${targetFw}`);
+        appendLog("ok", "Exploit and payload dispatch routine finished");
+      }
+
+      startBtn.addEventListener("click", async () => {
+        const targetFw = fwSelect.value === "auto" ? detectedFw : fwSelect.value;
+        const payloadUrl = payloadInput.value.trim();
+        setStatus("warn", `Running flow for FW ${targetFw}...`);
+        appendLog("info", `Start: fw=${targetFw}, payload=${payloadUrl}`);
+
+        try {
+          await runFlow(targetFw, payloadUrl);
+        } catch (err) {
+          const msg = err && err.message ? err.message : String(err);
+          setStatus("err", msg);
+          appendLog("err", msg);
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
